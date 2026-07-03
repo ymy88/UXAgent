@@ -762,11 +762,22 @@ class WebAgentEnv:
             await env.click("login_button")
             await env.click("menu.settings")
         """
+        pages_before = {id(p) for p in self.context.pages}
         async with ElementHighlight(semantic_id, sleep=0.5, center=False):
             selector = f'[parser-semantic-id="{semantic_id}"]'
             element = self.page.locator(selector)
             await element.click()
             self.logger.info(f"Clicked element: {semantic_id}")
+        # Detect a popup / new tab opened by this click and switch to it
+        await asyncio.sleep(0.3)
+        new_pages = [p for p in self.context.pages if id(p) not in pages_before]
+        if new_pages:
+            self.page = new_pages[-1]
+            try:
+                await self.page.wait_for_load_state("domcontentloaded")
+            except Exception as e:
+                self.logger.warning(f"New tab load wait failed: {e}")
+            self.logger.info(f"Click opened a new tab; switched to: {self.page.url}")
 
     async def mouse_move(self, x: int, y: int) -> None:
         """
@@ -819,12 +830,16 @@ class WebAgentEnv:
 
             # Short timeout scroll - fail fast on hallucinated elements
             await element.scroll_into_view_if_needed(timeout=500)
+
+            # Click first to focus and trigger click handlers, mimicking human behavior
+            await element.click()
+
             await element.fill(text, force=True)  # Clear and type
 
             if press_enter:
                 await element.press("Enter")
 
-            self.logger.info(f"Typed '{text}' into element: {semantic_id}")
+            self.logger.info(f"Clicked and typed '{text}' into element: {semantic_id}")
 
     async def raw_type(self, text: str):
         """

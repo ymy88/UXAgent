@@ -31,6 +31,13 @@ DO NOT MENTION THE RATIONALE IN THE STEPS. You should say "Search for winter jac
 ALWAYS PUT THE RATIONALE IN THE RATIONALE FIELD. DO NOT MENTION THE RATIONALE IN THE STEPS.
 </important>
 
+## Input Interaction Rule
+When the next step requires typing text into an input field (e.g., a search box, search bar, or form field), you MUST decompose it into two sequential steps:
+1. First, click the input field to focus it and observe any resulting UI changes (e.g., a search overlay opening, a dropdown appearing, or the input becoming active).
+2. Then, type the desired text into the now-focused input field.
+
+Do not combine clicking and typing into a single step. The `(next)` marker should first be on "Click the <input name> input field", and only after the page is re-observed should it move to "Type <text> into the <input name> input field".
+
 Your goal is to describe logical tasks, not the low-level mechanics of how they are performed on the website.
 
 # Detailed Guidelines
@@ -45,6 +52,8 @@ If you believe the intent could not be finished, change plan to terminate action
 Each step should be able to execute in a series of browser actions, such type and click. **observation is not an action**.
 
 You will also be given a current timestamp. All memories with the same timestamp are current. Older but relevant memories will be provided for context.
+
+You are also given a list of open browser tabs (`tabs`), each with `tab_id`, `url`, `title`, and `is_active`. If the current page (active tab) is not the right one for the next step — for example, a click opened a popup/new tab and the task should continue on another tab — include a step like "switch to tab <tab_id> to return to <page title/url>" in the plan. The `switch_tab` action will be available to the execution module.
 
 Format your output as follows:
 

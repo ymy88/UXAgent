@@ -135,12 +135,15 @@ class AgentPolicy(BasePolicy):
         # self.action_trace_file = (self.run_path / "action_trace.txt").open("w")
         # self.env_trace_file = (self.run_path / "env_trace.txt").open("w")
         self.slow_loop_task = None
+        self._ending = False
 
     async def slow_loop(self):
         while True:
-            await self.agent.reflect()
-            await self.agent.wonder()
+            await self.agent.reflect(is_ending=self._ending)
+            await self.agent.wonder(is_ending=self._ending)
             await self.agent.memory.update()
+            if self._ending:
+                break
 
     async def forward(self, playwright_env):
         observation = await playwright_env.observation()
@@ -173,7 +176,7 @@ class AgentPolicy(BasePolicy):
         # await self.agent.reflect()  # parallel with wonder
         # await self.agent.wonder()
         # await asyncio.gather(self.agent.reflect(), self.agent.wonder())
-        await self.agent.plan()
+        await self.agent.plan(observation)
         action = await self.agent.act(observation)
         # pickle.dump(
         #     self.agent,

@@ -176,6 +176,21 @@ async def _run_for_persona_and_intent(
             f"score={obs.get('score')}, steps={steps_taken}"
         )
 
+        # ---- signal and wait for graceful slow-loop termination ----
+        policy._ending = True
+        if policy.slow_loop_task is not None:
+            log.info("Waiting for slow_loop to finish gracefully...")
+            try:
+                await asyncio.wait_for(policy.slow_loop_task, timeout=30)
+                log.info("slow_loop finished gracefully")
+            except asyncio.TimeoutError:
+                log.warning("slow_loop did not finish in time; cancelling")
+                policy.slow_loop_task.cancel()
+                try:
+                    await policy.slow_loop_task
+                except asyncio.CancelledError:
+                    pass
+
         # ---- save final memory trace ----
         final_memories_str = policy.get_formatted_memories()
 

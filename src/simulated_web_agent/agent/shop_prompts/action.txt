@@ -13,11 +13,12 @@ All output must be a single JSON object with a top-level `actions` key whose val
 3. **Plan**: A sequence of steps that leads to the intent.
 4. **Next Step**: The specific step to execute now. Example: "Select the desired size 'Small'."
 5. **Environment**: A structured snapshot that includes:
-   - The current page HTML (string)
+   - The current page HTML (string; may be truncated for very large pages)
    - A list of input fields by their `data-semantic-id` attributes
    - A list of clickable elements by their `data-semantic-id` attributes
+   - A list of open browser tabs with `tab_id`, `url`, `title`, and `is_active`
 
-Use the `environment` lists to map actions to element **targets**.
+Use the `environment` lists to map actions to element **targets**. If the current tab is not the one you need, use `switch_tab` with a valid `tab_id` from the tabs list. When the HTML is truncated, rely on the `valid_targets` lists for available element IDs.
 
 ---
 
@@ -55,6 +56,8 @@ Each action object must include an `action` key specifying one of the following 
 
 ## Type (with optional Enter submit)
 { "action": "type", "target": "<input_semantic_id>", "text": "<text>", "enter": true, "description": "Typing and submitting ..." }
+
+- When typing into an input, the executor will first click the input to focus it and fire its click handlers, then type the text. You only need to output the single `type` action.
 
 ## Hover
 { "action": "hover", "target": "<element_semantic_id>", "description": "Hovering ..." }

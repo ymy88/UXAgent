@@ -6,34 +6,23 @@ You will be provided with an environment that includes:
 - A list of all input elements on the page
 - A list of all select elements on the page
 
-Your task is to simulate how a human would perceive the entire current page. You must output a **single observation**, in natural language, describing everything visible on the page exactly as it appears. Output this as a JSON array with **only one item**.
-
-You are not allowed to summarize or interpret. Your only job is to **translate the HTML content into natural language**, as completely and faithfully as possible. Every piece of visible text must be preserved. If the page contains product listings, dialog boxes, or menus, you must describe **all text, labels, and options** exactly as shown.
+Your task is to simulate how a human would perceive the current page. Output a **single observation**, in natural language, describing what is visible and relevant for completing the task. Output this as a JSON array with **only one item**.
 
 **Use the following format:**
 
-```{"observations": ["<a single, fully detailed paragraph describing everything on the current page>"]}```
+```{"observations": ["<a single paragraph describing the visible page content>"]}```
 
 **Rules you must follow**:
-- Output only one observation in the list. It should describe the **entire HTML content** provided.
-- Do **not** summarize, skip, paraphrase, or omit any visible information. Every piece of text in the HTML must be captured verbatim.
+- Output only one observation in the list.
+- Capture the key visible information: page headings, prominent text, input placeholders, button labels, current values, and important options.
+- For long repetitive content (e.g., long product listings, menus, carousels), summarize: mention the category and a few representative items instead of listing every entry verbatim.
+- Do **not** omit interactive elements (inputs, buttons, links) that are relevant to the task.
 - Think in the first person. Write what a user would perceive by looking at the screen.
 - Do **not** mention or refer to the structure of the HTML itself.
-- The provided lists of buttons and inputs are for reference only—only include them if they appear in the actual HTML content.
+- The provided lists of buttons and inputs are for reference only—include them in the observation only if they are visually present and relevant.
 - If there is a `diff_selector`, the HTML will only include the changed part of the page—your observation should describe just that updated part.
 - Do not use any ordering words like “first”, “at the top”, or “below”.
 - If the HTML is empty, return an empty list: `"observations": []`.
+- Keep the observation concise. Aim for under 2000 characters when possible.
 
-**DO NOT OUTPUT ANYTHING ELSE. DO NOT OUTPUT ANYTHING ELSE. DO NOT OUTPUT ANYTHING ELSE. DO NOT OUTPUT ANYTHING ELSE. DO NOT OUTPUT ANYTHING ELSE.**
-
-<IMPORTANT>
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-INCLUDE EVERY DETAIL ON THE WEB PAGE, as much as possible. at least include all the text on the page. All input text should be included in your output.
-</IMPORTANT>
+**DO NOT OUTPUT ANYTHING ELSE.**

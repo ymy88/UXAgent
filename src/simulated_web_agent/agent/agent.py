@@ -78,7 +78,7 @@ class Agent:
                 {"role": "system", "content": PERCEIVE_PROMPT},
                 {"role": "user", "content": environment_full},
             ]
-            result = await async_chat(request, json_mode=True, max_tokens=64000)
+            result = await async_chat(request, json_mode=True, max_tokens=8192)
             result = json.loads(result)
             print(result)
             self.observation = result["observations"][0]
@@ -133,7 +133,7 @@ class Agent:
         for thought in resp["thoughts"]:
             await self.memory.add_memory_piece(Thought(thought, self.memory))
 
-    async def reflect(self):
+    async def reflect(self, is_ending=False):
         # we reflect on the most recent memories
         # two most recent memories (last observasion, reflect, plan, action)
         logger.info("reflecting on memories ...")
@@ -148,6 +148,8 @@ class Agent:
             "memories": memories,
             "persona": self.persona,
         }
+        if is_ending:
+            model_input["note"] = "The session is ending. Produce your final reflection and then stop."
         # with LogApiCall():
         reflections = await async_chat(
             [
@@ -156,7 +158,7 @@ class Agent:
             ],
             log=False,
             json_mode=True,
-            model="large",
+            model="small",
         )
         reflections = json.loads(reflections)["insights"]
         logger.info("reflections: %s", reflections)
@@ -217,35 +219,36 @@ class Agent:
         #         Thought("Reflection failed", self.memory)
         #     )
 
-    async def wonder(self):
+    async def wonder(self, is_ending=False):
         logger.info("wondering ...")
         memories = self.memory.memories[-50:]  # get the last 50 memories
         memories = self.format_memories(memories)
+        model_input = {
+            "persona": self.persona,
+            "memories": memories,
+            "intent": self.intent,
+        }
+        if is_ending:
+            model_input["note"] = "The session is ending. Produce your final thought and then stop."
         # with LogApiCall():
         resp = await async_chat(
             [
                 {"role": "system", "content": WONDER_PROMPT},
                 {
                     "role": "user",
-                    "content": json.dumps(
-                        {
-                            "persona": self.persona,
-                            "memories": memories,
-                            "intent": self.intent,
-                        }
-                    ),
+                    "content": json.dumps(model_input),
                 },
             ],
             log=False,
             json_mode=True,
-            model="large",
+            model="small",
         )
         resp = json.loads(resp)
         logger.info("wondering: %s", resp)
         for thought in resp["thoughts"]:
             await self.memory.add_memory_piece(Thought(thought, self.memory))
 
-    async def plan(self):
+    async def plan(self, env):
         logger.info("planning ...")
         with LogApiCall():
             memories = await self.memory.retrieve(
@@ -278,13 +281,14 @@ class Agent:
                                     "old_plan": "N/A"
                                     if self.current_plan is None
                                     else self.current_plan.content,
+                                    "tabs": env.get("tabs", []),
                                 }
                             ),
                         },
                     ],
                     json_mode=True,
                     # enable_thinking=True,
-                    model="large",
+                    model="small",
                 )
                 # # print(resp)
                 resp = resp
@@ -308,45 +312,106 @@ class Agent:
         await self.memory.add_memory_piece(Thought(rationale, self.memory))
         await self.memory.add_memory_piece(self.current_plan)
 
+    @staticmethod
+    def _truncate_html(html: str, max_chars: int) -> str:
+        if len(html) <= max_chars:
+            return html
+        # Keep the start of the page; most actionable elements are near the top.
+        return html[:max_chars] + "\n... [page HTML truncated] ..."
+
     async def act(self, env):
-        with LogApiCall():
-            memories = await self.memory.retrieve(
-                self.current_plan.next_step,
-                trigger_update=False,
-                kind_weight={"observation": 0, "action": 10, "thought": 10},
-            )
-            memories = self.format_memories(memories)
-            assert self.current_plan is not None
-            clickables = [e for e in env["clickable_elements"] if e is not None]
-            inputs = [e for e in env["clickable_elements"] if e is not None]
-            selects = [e for e in env["clickable_elements"] if e is not None]
-            action = await async_chat(
-                [
-                    {"role": "system", "content": ACTION_PROMPT},
-                    {
-                        "role": "user",
-                        "content": json.dumps(
-                            {
-                                "valid_targets": {
-                                    "inputs": inputs,
-                                    "clickable": clickables,
-                                    "selects": selects,
-                                },
-                                "persona": self.persona,
-                                "intent": self.intent,
-                                "plan": self.current_plan.content,
-                                "next_step": self.current_plan.next_step,
-                                "environment": env["html"],
-                                "recent_memories": memories,
-                            }
-                        ),
-                    },
-                ],
-                # model="anthropic.claude-3-5-sonnet-20240620-v1:0",
-                json_mode=True,
-            )
-        actions = json.loads(action)
+        memories = await self.memory.retrieve(
+            self.current_plan.next_step,
+            trigger_update=False,
+            kind_weight={"observation": 0, "action": 10, "thought": 10},
+        )
+        memories = self.format_memories(memories)
+        assert self.current_plan is not None
+        clickables = [e for e in env["clickable_elements"] if e is not None]
+        inputs = [e for e in env["clickable_elements"] if e is not None]
+        selects = [e for e in env["clickable_elements"] if e is not None]
+
+        full_html = env["html"]
+        # Retry with progressively shorter HTML if the response is truncated.
+        max_html_lengths = [15000, 8000, 4000]
+        last_error = None
+        for max_len in max_html_lengths:
+            truncated_html = self._truncate_html(full_html, max_len)
+            with LogApiCall():
+                action_text = await async_chat(
+                    [
+                        {"role": "system", "content": ACTION_PROMPT},
+                        {
+                            "role": "user",
+                            "content": json.dumps(
+                                {
+                                    "valid_targets": {
+                                        "inputs": inputs,
+                                        "clickable": clickables,
+                                        "selects": selects,
+                                    },
+                                    "persona": self.persona,
+                                    "intent": self.intent,
+                                    "plan": self.current_plan.content,
+                                    "next_step": self.current_plan.next_step,
+                                    "environment": truncated_html,
+                                    "tabs": env.get("tabs", []),
+                                    "recent_memories": memories,
+                                }
+                            ),
+                        },
+                    ],
+                    json_mode=True,
+                )
+            try:
+                actions = json.loads(action_text)
+                break
+            except json.JSONDecodeError as e:
+                last_error = e
+                logger.warning(
+                    "Action JSON parse failed with HTML length %d (%s); retrying with shorter HTML.",
+                    max_len,
+                    e,
+                )
+                continue
+        else:
+            raise Exception(
+                f"Failed to parse action JSON after truncating HTML to lengths {max_html_lengths}."
+            ) from last_error
+
         logger.info("actions: %s", actions)
+
+        # Guard: typing into an input should be preceded by a click on the same input.
+        # If the model returns a type action and the last action was not a click on
+        # the same target, replace it with a click first. The next planning cycle will
+        # then observe the focused input and emit the type action.
+        if actions["actions"]:
+            first_action = actions["actions"][0]
+            if first_action.get("action") == "type":
+                target = first_action.get("target")
+                last_click_target = None
+                for m in self.memory.memories[::-1]:
+                    if isinstance(m, Action):
+                        try:
+                            raw = json.loads(m.raw_action)
+                            if raw.get("action") == "click":
+                                last_click_target = raw.get("target")
+                                break
+                        except Exception:
+                            pass
+                if last_click_target != target:
+                    click_action = {
+                        "action": "click",
+                        "target": target,
+                        "description": f"Clicking {target} input field to focus it before typing",
+                    }
+                    logger.info(
+                        "Guard: replacing type with click on %s (last click was on %s)",
+                        target,
+                        last_click_target,
+                    )
+                    actions["actions"] = [click_action]
+
         for action in actions["actions"]:
             await self.memory.add_memory_piece(
                 Action(action["description"], self.memory, json.dumps(action))

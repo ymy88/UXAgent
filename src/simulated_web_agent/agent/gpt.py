@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, cast
@@ -22,7 +23,7 @@ from litellm.router import Router
 
 from . import context
 
-provider = "openai"  # "openai" or "aws" or "anthropic"
+provider = "openai"  # "openai" or "aws" or "anthropic" or "bailian" or "vertex"
 
 prompt_dir = Path(__file__).parent.absolute() / "shop_prompts"
 
@@ -77,6 +78,36 @@ chat_router = Router(
                 },
             },
         },
+        {
+            "model_name": "bailian",
+            "litellm_params": {
+                "model": "openai/deepseek-v4-flash",
+                "api_base": "https://opencode.ai/zen/go/v1",
+                "api_key": "os.environ/OPENCODE_GO_API_KEY",
+            },
+        },
+        {
+            "model_name": "bailian_thinking",
+            "litellm_params": {
+                "model": "openai/deepseek-v4-flash",
+                "api_base": "https://opencode.ai/zen/go/v1",
+                "api_key": "os.environ/OPENCODE_GO_API_KEY",
+            },
+        },
+        {
+            "model_name": "vertex",
+            "litellm_params": {
+                "model": "vertex_ai/gemini-2.5-flash",
+                "reasoning_effort": "disable",
+            },
+        },
+        {
+            "model_name": "vertex_thinking",
+            "litellm_params": {
+                "model": "vertex_ai/gemini-2.5-flash",
+                "reasoning_effort": "high",
+            },
+        },
     ]
 )
 
@@ -125,6 +156,36 @@ slow_chat_router = Router(
                 },
             },
         },
+        {
+            "model_name": "bailian",
+            "litellm_params": {
+                "model": "openai/deepseek-v4-flash",
+                "api_base": "https://opencode.ai/zen/go/v1",
+                "api_key": "os.environ/OPENCODE_GO_API_KEY",
+            },
+        },
+        {
+            "model_name": "bailian_thinking",
+            "litellm_params": {
+                "model": "openai/deepseek-v4-flash",
+                "api_base": "https://opencode.ai/zen/go/v1",
+                "api_key": "os.environ/OPENCODE_GO_API_KEY",
+            },
+        },
+        {
+            "model_name": "vertex",
+            "litellm_params": {
+                "model": "vertex_ai/gemini-2.5-pro",
+                "reasoning_effort": "disable",
+            },
+        },
+        {
+            "model_name": "vertex_thinking",
+            "litellm_params": {
+                "model": "vertex_ai/gemini-2.5-pro",
+                "reasoning_effort": "high",
+            },
+        },
     ]
 )
 
@@ -140,6 +201,20 @@ embed_router = Router(
                 "model": "bedrock/cohere.embed-english-v3",
                 "input_type": "search_document",
                 "truncate": "END",
+            },
+        },
+        {
+            "model_name": "bailian",
+            "litellm_params": {
+                "model": "openai/text-embedding-v3",
+                "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "api_key": "os.environ/ALIBABA_API_KEY",
+            },
+        },
+        {
+            "model_name": "vertex",
+            "litellm_params": {
+                "model": "vertex_ai/text-embedding-004",
             },
         },
     ]
@@ -203,6 +278,10 @@ def retry(times=10):
 def _extract_json_string(text: str) -> str:
     import regex
 
+    # LLMs (especially Gemini/DeepSeek) sometimes emit \\' which is not a valid JSON escape.
+    # Normalize it to a plain apostrophe before extracting JSON.
+    text = text.replace("\\'", "'")
+
     # Improved pattern to match JSON objects. Note: This is still not foolproof for deeply nested or complex JSON.
     json_pattern = r"\{(?:[^{}]*|(?R))*\}"
     matches = regex.findall(json_pattern, text, regex.DOTALL)
@@ -261,8 +340,21 @@ async def async_chat(
         tools=None,
     )
     content = response.choices[0].message.get("content", "")
-
+    if isinstance(content, list):
+        content = "".join(str(c) for c in content)
     finish_reason = response.choices[0].finish_reason
+
+    if os.environ.get("UXAGENT_DEBUG_LLM"):
+        print("\n===== UXAGENT_DEBUG_LLM request =====")
+        print(json.dumps(messages, ensure_ascii=False, indent=2))
+        print("===== UXAGENT_DEBUG_LLM response =====")
+        print(f"model: {response.model}")
+        print(f"finish_reason: {finish_reason}")
+        print(f"content: {content}")
+        if getattr(response, "usage", None):
+            print(f"usage: {response.usage}")
+        print("=====================================\n")
+
     if finish_reason != "stop":
         print("finish_reason:", finish_reason)
         print("content:", content)
@@ -322,7 +414,10 @@ def chat(
             drop_params=True,  # do not forward unused params, such as thinking for openai
             **call_kwargs,
         )
-        return response.choices[0].message["content"]
+        content = response.choices[0].message["content"]
+        if isinstance(content, list):
+            content = "".join(str(c) for c in content)
+        return content
     except Exception as e:
         print(messages)
         print(e)
@@ -336,9 +431,16 @@ async def embed_text(texts: list[str]) -> list[list[float]]:
     Returns:
         List of list[float] representing each of the embedded texts
     """
+    # Some providers (e.g. Alibaba Bailian text-embedding-v3) cap the number of
+    # inputs per request (max 10). Chunk the request to stay under that limit.
+    EMBED_BATCH_SIZE = 10
     try:
-        response = await embed_router.aembedding(model=provider, input=texts)
-        return [e["embedding"] for e in response.data]
+        embeddings: list[list[float]] = []
+        for i in range(0, len(texts), EMBED_BATCH_SIZE):
+            batch = texts[i : i + EMBED_BATCH_SIZE]
+            response = await embed_router.aembedding(model=provider, input=batch)
+            embeddings.extend(e["embedding"] for e in response.data)
+        return embeddings
     except Exception as e:
         print(texts)
         print(e)

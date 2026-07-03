@@ -92,7 +92,7 @@ survey:
 # LLM CONFIGURATION
 # ============================================================================
 # Large Language Model provider settings
-llm_provider: "aws"     # Provider: "openai" or "aws" or "anthropic"
+llm_provider: "vertex"     # Provider: "openai" or "aws" or "anthropic" or "bailian" or "vertex"
 
 # ============================================================================
 # GENERAL SETTINGS
